@@ -1,0 +1,127 @@
+<?xml version="1.0"?>
+<!-- Lab 3 arm: dimensions from Figure 1 of the handout.
+     joint1 = base yaw, joint2..4 = pitch (axis -y, positive lifts the link),
+     gripper_joint = hinged jaw, V-shaped opening (0 = closed, 0.6 rad = open).            -->
+<robot name="lab3_arm" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:arg name="controllers_file" default=""/>
+
+  <xacro:property name="h_base" value="0.071"/>
+  <xacro:property name="l1" value="0.100"/>
+  <xacro:property name="l2" value="0.128"/>
+  <xacro:property name="l3" value="0.070"/>
+  <xacro:property name="l_ee" value="0.110"/>
+  <xacro:property name="lim" value="${pi/2}"/>
+
+  <!-- box link with visual, collision and inertia -->
+  <xacro:macro name="box_link" params="name sx sy sz ox oy oz mass r g b">
+    <link name="${name}">
+      <visual>
+        <origin xyz="${ox} ${oy} ${oz}"/>
+        <geometry><box size="${sx} ${sy} ${sz}"/></geometry>
+        <material name="${name}_color"><color rgba="${r} ${g} ${b} 1"/></material>
+      </visual>
+      <collision>
+        <origin xyz="${ox} ${oy} ${oz}"/>
+        <geometry><box size="${sx} ${sy} ${sz}"/></geometry>
+      </collision>
+      <inertial>
+        <origin xyz="${ox} ${oy} ${oz}"/>
+        <mass value="${mass}"/>
+        <inertia ixx="${mass*(sy*sy+sz*sz)/12}" iyy="${mass*(sx*sx+sz*sz)/12}"
+                 izz="${mass*(sx*sx+sy*sy)/12}" ixy="0" ixz="0" iyz="0"/>
+      </inertial>
+    </link>
+  </xacro:macro>
+
+  <xacro:macro name="pitch_joint" params="name parent child x z">
+    <joint name="${name}" type="revolute">
+      <parent link="${parent}"/>
+      <child link="${child}"/>
+      <origin xyz="${x} 0 ${z}"/>
+      <axis xyz="0 -1 0"/>
+      <limit lower="${-lim}" upper="${lim}" effort="10" velocity="2.0"/>
+      <dynamics damping="0.3"/>
+    </joint>
+  </xacro:macro>
+
+  <!-- ===================== links ===================== -->
+  <xacro:box_link name="base_link" sx="0.11" sy="0.11" sz="${h_base}"
+                  ox="0" oy="0" oz="${h_base/2}" mass="0.8" r="0.22" g="0.24" b="0.28"/>
+  <xacro:box_link name="link1" sx="0.04" sy="0.04" sz="${l1}"
+                  ox="0" oy="0" oz="${l1/2}" mass="0.15" r="0.85" g="0.85" b="0.88"/>
+  <xacro:box_link name="link2" sx="${l2}" sy="0.032" sz="0.032"
+                  ox="${l2/2}" oy="0" oz="0" mass="0.12" r="0.10" g="0.45" b="0.80"/>
+  <xacro:box_link name="link3" sx="${l3}" sy="0.028" sz="0.028"
+                  ox="${l3/2}" oy="0" oz="0" mass="0.07" r="0.85" g="0.85" b="0.88"/>
+  <!-- gripper body (fixed jaw), 11 cm from the wrist to the tip -->
+  <xacro:box_link name="gripper_base" sx="${l_ee}" sy="0.03" sz="0.012"
+                  ox="${l_ee/2}" oy="0" oz="0.006" mass="0.05" r="0.95" g="0.55" b="0.10"/>
+  <!-- moving jaw: hinged under the body, opens as a V -->
+  <xacro:box_link name="gripper_jaw" sx="0.06" sy="0.026" sz="0.008"
+                  ox="0.03" oy="0" oz="-0.004" mass="0.015" r="0.98" g="0.78" b="0.20"/>
+  <link name="tool0"/>
+
+  <!-- ===================== joints ===================== -->
+  <joint name="joint1" type="revolute">
+    <parent link="base_link"/>
+    <child link="link1"/>
+    <origin xyz="0 0 ${h_base}"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="${-lim}" upper="${lim}" effort="10" velocity="2.0"/>
+    <dynamics damping="0.3"/>
+  </joint>
+  <xacro:pitch_joint name="joint2" parent="link1" child="link2" x="0" z="${l1}"/>
+  <xacro:pitch_joint name="joint3" parent="link2" child="link3" x="${l2}" z="0"/>
+  <xacro:pitch_joint name="joint4" parent="link3" child="gripper_base" x="${l3}" z="0"/>
+
+  <!-- jaw hinge: 0 rad = closed (jaw flat against the body), 0.6 rad = open V -->
+  <joint name="gripper_joint" type="revolute">
+    <parent link="gripper_base"/>
+    <child link="gripper_jaw"/>
+    <origin xyz="${l_ee-0.06} 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="0.0" upper="0.8" effort="5" velocity="2.0"/>
+    <dynamics damping="0.3"/>
+  </joint>
+
+  <!-- end-effector frame at the gripper tip (FK point) -->
+  <joint name="tool0_joint" type="fixed">
+    <parent link="gripper_base"/>
+    <child link="tool0"/>
+    <origin xyz="${l_ee} 0 0"/>
+  </joint>
+
+  <!-- ===================== Gazebo / ros2_control ===================== -->
+  <gazebo>
+    <joint name="fixed_to_world" type="fixed">
+      <parent>world</parent>
+      <child>base_link</child>
+    </joint>
+    <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
+      <parameters>$(arg controllers_file)</parameters>
+    </plugin>
+  </gazebo>
+
+  <xacro:macro name="ctrl_joint" params="name lo hi init">
+    <joint name="${name}">
+      <command_interface name="position">
+        <param name="min">${lo}</param>
+        <param name="max">${hi}</param>
+      </command_interface>
+      <state_interface name="position"><param name="initial_value">${init}</param></state_interface>
+      <state_interface name="velocity"/>
+    </joint>
+  </xacro:macro>
+
+  <ros2_control name="Lab3Arm" type="system">
+    <hardware><plugin>gz_ros2_control/GazeboSimSystem</plugin></hardware>
+    <xacro:ctrl_joint name="joint1" lo="${-lim}" hi="${lim}" init="0.0"/>
+    <!-- start in a raised "ready" pose, clear of the table and the object -->
+    <xacro:ctrl_joint name="joint2" lo="${-lim}" hi="${lim}" init="1.2"/>
+    <xacro:ctrl_joint name="joint3" lo="${-lim}" hi="${lim}" init="-1.2"/>
+    <xacro:ctrl_joint name="joint4" lo="${-lim}" hi="${lim}" init="-1.2"/>
+    <xacro:ctrl_joint name="gripper_joint" lo="0.0" hi="0.8" init="0.6"/>
+  </ros2_control>
+
+</robot>

@@ -1,0 +1,15 @@
+# --- GOAL --------------------------------------------------
+# The two poses the arm must visit
+geometry_msgs/Pose pick_pose   # start pose: move here and grip
+geometry_msgs/Pose drop_pose   # end pose: move here and release
+---
+# --- RESULT ------------------------------------------------
+bool success                   # true if the full sequence completed
+---
+# --- FEEDBACK ----------------------------------------------
+int32 distance                 # Euclidean distance (mm) to current target
+int8 status                    # Current phase of the operation:
+                               # 0 = moving to object (approaching pick pose)
+                               # 1 = gripping the object
+                               # 2 = moving the object (approaching drop pose)
+                               # 3 = dropping the object
